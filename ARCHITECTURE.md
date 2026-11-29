@@ -33,7 +33,7 @@ status** in both directions (see below).
   v1/                        endpoint scripts, grouped by area
   cron/                      CLI jobs (daily_summary, sync_submissions, demo_reset)
   cli/                       create_user.php, install.php, migrate.php, doctor.php, seed_demo.php, …
-  tests/                     PHPUnit (only dev dependency)
+  tests/                     PHPUnit (dev only, like PHPStan — the runtime has no dependencies)
 /db              *.sql schema files, applied in order (see Database)
 ```
 
@@ -992,8 +992,8 @@ and manage them from the `/admin/messages` inbox — statuses `new`/`read`/`arch
 
 ## Tests
 
-PHPUnit (`api/tests/`), the only dev dependency. Two layers, both against a **separate**
-database (`kobomanager_test`):
+PHPUnit (`api/tests/`) and PHPStan are dev-only; the runtime still has no dependencies. Two
+PHPUnit layers, both against a **separate** database (`kobomanager_test`):
 
 **Unit / DB tests** (extend `DbTestCase`): each runs in a transaction that is rolled back.
 Coverage: auth/permissions + JWT session lifecycle, rate limiting, settings, token
@@ -1027,6 +1027,26 @@ validation), the sample‑plan editor (incl. the transient denominator override)
 two‑step TOTP login (enrolment, challenge, recovery codes, policy cut and admin reset),
 favorites + persisted UI preferences, quality scope/suggest/export, notifications + push
 subscriptions, backups and the demo‑mode lockdown. CI runs both layers (see below).
+
+**Column‑permission contract** (`api/tests/http/FieldScopeContractHttpTest.php`): rather than
+one test per endpoint, it seeds a submission whose hidden fields carry canary values in every
+known shape (top‑level, grouped, inside a repeat group, a select with its choice label, an
+attachment, an old edit in the audit log), then sweeps the **whole route table** — read from
+`api/index.php`, so a new route is covered without touching the test — as a restricted user
+and through a public link, and fails if a canary shows up in any response (XLSX exports are
+unzipped first). It also sweeps with the team/enumerator/sample axes pointed at hidden fields,
+and covers the write endpoints. Two things are maintained by hand: `QUERY_VARIANTS` (query
+parameters through which a client names a field or searches) and `seedScenario()` (if a new
+way of storing field data appears). An endpoint that reads a field key straight from the DB
+must gate it with `FieldScope::isHidden()` and, for raw group keys, `containsHidden()`.
+
+**Static analysis**: PHPStan level 3 over `lib/`, `v1/`, `cli/` and `index.php`
+(`cd api && composer analyse`; config in `api/phpstan.neon`, constants taken from
+`config.example.php`). Level 4+ mostly reports "always true" comparisons on those constants.
+
+**Frontend unit tests** (`tests/*.test.js`, Vitest + happy‑dom, `npm test`): the session
+store (login/2FA challenge, logout and expired‑session cleanup of SW caches and per‑form
+preferences), the Axios 401/2FA interceptor, and the label/derived formatters.
 
 ### CI
 `.github/workflows/ci.yml` (GitHub Actions, **no Docker**) runs three jobs on push/PR:

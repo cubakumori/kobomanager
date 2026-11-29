@@ -24,7 +24,7 @@ require getenv('KM_CONFIG') ?: __DIR__ . '/../config.php';
 require __DIR__ . '/../lib/DB.php';
 require __DIR__ . '/../lib/SchemaCheck.php';
 
-$dryRun = in_array('--dry-run', array_slice($argv, 1), true);
+$dryRun = in_array('--dry-run', array_slice($_SERVER['argv'] ?? [], 1), true);
 
 try {
     $missing = SchemaCheck::missing();

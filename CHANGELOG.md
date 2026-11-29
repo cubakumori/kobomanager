@@ -4,6 +4,49 @@ Todos los cambios notables de KoboManager. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.60.0] - 2026-11-30
+
+Red de seguridad para lo que encontró la revisión de noviembre: en vez de un test por
+fallo, un contrato que barre toda la API. Al estrenarlo destapó tres fugas más.
+
+### Seguridad
+
+- **Valores de un grupo repetido con campos ocultos.** `forms/{id}/scope-fields?values=`
+  sobre la clave del GRUPO (p. ej. `hogar`) devolvía el JSON entero del grupo, incluidos
+  los hijos ocultos (`hogar/telefono`). Nuevo `FieldScope::containsHidden()`: la clave de
+  un contenedor con campos ocultos dentro se rechaza en `?values=` y en el filtro avanzado
+  (lista y export).
+- **Plan de muestra de un delegado con columnas ocultas.** `admin/forms/{id}/sample-plan`
+  devolvía los valores del eje de equipo y del campo de muestreo (y lo recibido por
+  celda) aunque el delegado los tuviera ocultos. Ahora responde 403 si el plan usa un
+  campo que no ve, y el PUT no admite como campo de muestreo uno oculto.
+- **Panel de muestra con el campo de muestreo oculto.** `forms/{id}/sample` ya no
+  contaba envíos, pero seguía enseñando la etiqueta del campo y sus opciones (y los
+  códigos del plan). `Sample::compute` trabaja con el esquema recortado y no carga el plan.
+
+### Añadido
+
+- **Test de contrato de permisos por columna** (`FieldScopeContractHttpTest`): siembra
+  canarios en campos ocultos de todas las formas conocidas y barre la tabla de rutas de
+  `api/index.php` (una ruta nueva queda cubierta sola) como usuario restringido y por un
+  enlace público, con variantes de búsqueda/orden/`values`, exports CSV y XLSX, los ejes
+  de equipo/encuestador/muestra apuntando a campos ocultos y los endpoints de escritura.
+- **Pruebas unitarias del frontend** (`npm test`, Vitest + happy-dom): store de sesión
+  (login, reto 2FA, purga de cachés y preferencias al cerrar o caducar la sesión),
+  interceptor de 401/2FA y formateadores de etiquetas y derivados.
+- **Análisis estático del backend** (`composer analyse`, PHPStan nivel 3). No encontró
+  fallos; los CLI leen los argumentos de `$_SERVER['argv']`.
+
+### Cambiado
+
+- **`vue-i18n` 10 → 11**: cierra los 4 avisos altos de `npm audit`. Las dependencias de
+  producción quedan sin avisos; restan 4 moderados de herramientas de build
+  (`glob`/`minimatch` vía `workbox-build`).
+- **CI**: Node 22, tests de frontend, `npm audit --omit=dev --audit-level=high` y PHPStan.
+- **Desarrollo**: `npm run dev` arranca el servidor PHP con 4 workers
+  (`PHP_CLI_SERVER_WORKERS`), para que una sincronización no bloquee el resto de
+  peticiones. Node 22.12+ para desarrollo y tests (el build sigue valiendo con 20.19+).
+
 ## [1.59.0] - 2026-11-29
 
 Revisión de noviembre: código y documentación completos. Cada hallazgo se verificó en el

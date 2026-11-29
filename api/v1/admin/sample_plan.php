@@ -35,6 +35,16 @@ if (!$form) {
 
 $DENOMINATORS = ['approved', 'approved_pending'];
 
+// Un delegado con columnas ocultas no puede planificar sobre ellas: el plan devuelve
+// los valores del eje de equipo y del campo de muestreo (y lo recibido por celda), que
+// son datos de esos campos. Si el plan vigente usa un campo que no ve, se le niega.
+$fieldScope = FieldScope::ruleForUser($user, $formId);
+foreach ([$form['stats_team_field'], $form['sample_field'], $form['sample_field2'], $form['sample_field3']] as $axis) {
+    if ($axis !== null && $axis !== '' && FieldScope::isHidden($fieldScope, (string) $axis)) {
+        ErrorResponse::send('AUTH_INSUFFICIENT_PERMISSIONS', 'El plan de muestra usa campos que no tienes disponibles');
+    }
+}
+
 if ($method === 'GET') {
     // Objetivos vigentes: mapa "equipo|valor" => objetivo.
     $targets = [];
@@ -92,13 +102,13 @@ $body = Request::json();
 // celdas); un campo de texto daría valores ilimitados sin objetivo por columna posible.
 $schema    = $form['schema_json'] ? json_decode($form['schema_json'], true) : null;
 $fieldsMeta = $schema['fields'] ?? [];
-$cleanField = function ($v, bool $required) use ($fieldsMeta): ?string {
+$cleanField = function ($v, bool $required) use ($fieldsMeta, $fieldScope): ?string {
     if ($v === null || (is_string($v) && trim($v) === '')) {
         if ($required) ErrorResponse::send('VALIDATION_ERROR', 'Falta el campo de muestreo principal');
         return null;
     }
     $v = trim((string) $v);
-    if (!isset($fieldsMeta[$v])) {
+    if (!isset($fieldsMeta[$v]) || FieldScope::isHidden($fieldScope, $v)) {
         ErrorResponse::send('VALIDATION_ERROR', "Campo no válido: $v");
     }
     $type = (string) ($fieldsMeta[$v]['type'] ?? '');

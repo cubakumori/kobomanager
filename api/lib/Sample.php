@@ -97,7 +97,9 @@ class Sample {
         // columna que no ve). Se devuelve una respuesta vacía coherente.
         $sampleHidden = FieldScope::isHidden($fieldScope, $sampleField);
 
-        $resolved = FormSchema::resolve($schemaRaw, $locale);
+        // Esquema ya recortado: sin etiquetas ni opciones de los campos ocultos (si el
+        // campo de muestreo lo está, su eje de valores no puede salir del esquema).
+        $resolved = FieldScope::applySchema($fieldScope, FormSchema::resolve($schemaRaw, $locale));
         $labelsOn = Settings::labelMode() === 'labels';
         $labels   = $resolved['labels'] ?? [];
         $options  = $resolved['options'] ?? [];
@@ -133,7 +135,9 @@ class Sample {
         $teamTarget = [];   // team => suma de objetivos
         $plannedTeams  = []; // team => true
         $plannedValues = []; // value => true
-        foreach (DB::run(
+        // Con el campo de muestreo oculto tampoco se carga el plan: sus celdas llevan
+        // los códigos de ese campo.
+        foreach ($sampleHidden ? [] : DB::run(
             'SELECT team_value, sample_value, target FROM sample_targets WHERE form_id = ?',
             [$formId]
         )->fetchAll() as $r) {

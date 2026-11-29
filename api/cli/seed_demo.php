@@ -56,7 +56,7 @@ require __DIR__ . '/../lib/ValidationStatus.php';
 function ok(string $msg): void   { echo "  ✓ $msg\n"; }
 function fail(string $msg): never { fwrite(STDERR, "  ✗ $msg\n"); exit(1); }
 
-$args   = array_slice($argv, 1);
+$args   = array_slice($_SERVER['argv'] ?? [], 1);
 $formId = null;
 $count  = null;
 $days   = 60;

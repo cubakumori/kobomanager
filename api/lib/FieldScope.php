@@ -106,6 +106,26 @@ class FieldScope {
             || in_array(self::canonicalKey($key), $rule['hidden'], true);
     }
 
+    /**
+     * ¿`$key` es un CONTENEDOR (grupo o grupo repetido) con algún campo oculto dentro?
+     * Un grupo repetido se guarda como UN valor JSON bajo la clave del grupo, así que
+     * consultar esa clave en bruto (valores distintos, filtro) devolvería también a sus
+     * hijos ocultos. `apply()` sí baja y recorta; quien lea la clave directamente de la
+     * BD debe rechazarla con esto.
+     */
+    public static function containsHidden(?array $rule, string $key): bool {
+        if ($rule === null) {
+            return false;
+        }
+        $prefix = self::canonicalKey($key) . '/';
+        foreach ($rule['hidden'] as $h) {
+            if (str_starts_with(self::canonicalKey((string) $h), $prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Lista de claves de solo lectura (o [] si no hay restricción). */
     public static function readonlyFields(?array $rule): array {
         return $rule['readonly'] ?? [];

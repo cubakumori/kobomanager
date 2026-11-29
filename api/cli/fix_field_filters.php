@@ -27,7 +27,7 @@ if (PHP_SAPI !== 'cli') {
 require getenv('KM_CONFIG') ?: __DIR__ . '/../config.php';
 require __DIR__ . '/../lib/DB.php';
 
-$dryRun = in_array('--dry-run', array_slice($argv, 1), true);
+$dryRun = in_array('--dry-run', array_slice($_SERVER['argv'] ?? [], 1), true);
 
 // Esquema por formulario: rutas válidas + índice hoja → rutas (para el renombre).
 $schemas = [];

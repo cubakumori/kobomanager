@@ -202,7 +202,7 @@ as-is (see [`DEPLOY.md`](./DEPLOY.md)).
 
 - PHP 8.1+ with the `sodium` and `pdo_mysql` extensions
 - MySQL / MariaDB
-- Node.js 22+ and npm (the build itself runs on 20.19+, but the dev runner needs 22+)
+- Node.js 22.12+ and npm (the build itself runs on 20.19+, but the dev runner and the tests need 22.12+)
 
 ## Getting started (development)
 
@@ -320,6 +320,7 @@ for f in db/*.sql; do mysql kobomanager_test < "$f"; done
 cd api
 composer install
 composer test         # or: ./vendor/bin/phpunit
+composer analyse      # static analysis (PHPStan)
 ```
 
 Each test runs inside a transaction that is rolled back, so the test DB stays clean.
@@ -340,8 +341,12 @@ and admin reset), CSRF, password reset, single + batch review, list/detail/
 export with scoping and field hiding, submission editing (against the Kobo stub),
 per-form settings validation, the sample-plan editor, favorites/preferences,
 notifications and the demo-mode lockdown.
-**Continuous integration** (GitHub Actions, no Docker) runs lint + frontend build + the
-full PHPUnit suite against MariaDB — see `.github/workflows/ci.yml`.
+A **column-permission contract test** sweeps every route looking for hidden-field data, so
+new endpoints are covered automatically. The frontend has its own unit tests (Vitest):
+`npm test` from the project root.
+
+**Continuous integration** (GitHub Actions, no Docker) runs lint + static analysis, the
+frontend tests + build, a production-dependency audit and the full PHPUnit suite against MariaDB — see `.github/workflows/ci.yml`.
 
 ## Offline / PWA
 

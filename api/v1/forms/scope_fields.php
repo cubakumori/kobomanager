@@ -31,7 +31,8 @@ $resolved   = FieldScope::applySchema($fieldScope, FormSchema::resolve($schema, 
 // ?values=CLAVE → valores distintos para ese campo dentro del alcance del usuario.
 $valuesFor = isset($_GET['values']) ? (string) $_GET['values'] : '';
 if ($valuesFor !== '') {
-    if (FieldScope::isHidden($fieldScope, $valuesFor)) {
+    // Oculto, o grupo repetido con hijos ocultos (su valor es el JSON del grupo entero).
+    if (FieldScope::isHidden($fieldScope, $valuesFor) || FieldScope::containsHidden($fieldScope, $valuesFor)) {
         ErrorResponse::send('NOT_FOUND', 'Campo no encontrado');
     }
     [$scopeSql, $scopeP] = RowScope::sqlCondition(RowScope::ruleForUser($user, $formId), 'json_payload');

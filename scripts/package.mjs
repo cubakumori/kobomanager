@@ -8,7 +8,7 @@
  * Produce `release/kobomanager-<versión>.zip` con un único directorio raíz
  * `kobomanager-<versión>/` que contiene:
  *   - el contenido de `dist/` (build del frontend, incluido el `.htaccess` raíz)
- *   - `api/` PODADO: sin `vendor/`, `tests/`, `phpunit.xml`, `composer.*` ni el
+ *   - `api/` PODADO: sin `vendor/`, `tests/`, `phpunit.xml`, `phpstan.neon`, `composer.*` ni el
  *     `config.php` con secretos (sí va `config.example.php` y `api/.htaccess`).
  *     El runtime no tiene dependencias PHP (autoload por `require`, no Composer).
  *   - `db/*.sql` (esquema + defaults)
@@ -70,6 +70,7 @@ const API_EXCLUDE = new Set([
   'vendor',            // solo dev (Composer/PHPUnit); el runtime no lo usa
   'tests',             // solo dev
   'phpunit.xml',       // solo dev
+  'phpstan.neon',      // solo dev
   'composer.json',     // solo dev
   'composer.lock',     // solo dev
   '.phpunit.cache',    // solo dev

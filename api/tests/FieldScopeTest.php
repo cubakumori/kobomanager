@@ -315,4 +315,18 @@ final class FieldScopeTest extends DbTestCase
         $this->assertArrayHasKey('region', $out['labels']);
         $this->assertArrayNotHasKey('g_a/region', $out['labels']);
     }
+
+    public function testContainsHiddenFlagsContainersOfHiddenFields(): void
+    {
+        $rule = FieldScope::normalize(['hidden' => ['hogar/telefono', 'datos/extra/dni']]);
+        // El grupo (y sus ancestros) contienen un campo oculto; el propio campo no es «contenedor».
+        $this->assertTrue(FieldScope::containsHidden($rule, 'hogar'));
+        $this->assertTrue(FieldScope::containsHidden($rule, 'datos'));
+        $this->assertTrue(FieldScope::containsHidden($rule, 'datos/extra'));
+        $this->assertTrue(FieldScope::containsHidden($rule, 'ho"gar'));
+        $this->assertFalse(FieldScope::containsHidden($rule, 'hogar/telefono'));
+        $this->assertFalse(FieldScope::containsHidden($rule, 'hog'));
+        $this->assertFalse(FieldScope::containsHidden($rule, 'otro'));
+        $this->assertFalse(FieldScope::containsHidden(null, 'hogar'));
+    }
 }

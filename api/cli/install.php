@@ -27,7 +27,7 @@ $apiDir  = dirname(__DIR__);
 $rootDir = dirname($apiDir);
 $dbDir   = $rootDir . '/db';
 
-$args  = array_slice($argv, 1);
+$args  = array_slice($_SERVER['argv'] ?? [], 1);
 $clean = in_array('--clean', $args, true);
 $adminArgs = null;
 if (($i = array_search('--admin', $args, true)) !== false) {

@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   lint:
-    name: Lint (PHP)
+    name: Lint + análisis estático (PHP)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,21 +27,29 @@ jobs:
         run: find api -name '*.php' -not -path 'api/vendor/*' -print0 | xargs -0 -n1 -P4 php -l
       - name: composer validate
         run: cd api && composer validate --no-check-publish --no-check-all
+      - name: PHPStan (análisis estático)
+        run: cd api && composer install --no-interaction --no-progress && composer analyse
 
   frontend:
-    name: Frontend (build + i18n)
+    name: Frontend (tests + i18n + build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - name: Install
         run: npm ci
+      - name: Dependencias de producción sin avisos altos
+        # Solo lo que acaba en el bundle (--omit=dev): las herramientas de build no
+        # llegan al usuario y sus avisos se atienden en las revisiones periódicas.
+        run: npm audit --omit=dev --audit-level=high
       - name: i18n parity (es/en)
         run: node scripts/check-i18n-parity.mjs
+      - name: Tests unitarios (Vitest)
+        run: npm test
       - name: Build
         run: npm run build
 

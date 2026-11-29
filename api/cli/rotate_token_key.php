@@ -26,7 +26,7 @@ require __DIR__ . '/../config.php';
 require __DIR__ . '/../lib/DB.php';
 require __DIR__ . '/../lib/TokenVault.php';
 
-$dryRun = in_array('--dry-run', array_slice($argv, 1), true);
+$dryRun = in_array('--dry-run', array_slice($_SERVER['argv'] ?? [], 1), true);
 
 $old = CONFIG_TOKEN_KEY;
 $new = CONFIG_TOKEN_KEY_NEW;

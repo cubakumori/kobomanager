@@ -1,0 +1,13 @@
+parameters:
+    # Nivel 3: símbolos inexistentes, variables sin definir, argumentos y tipos de
+    # retorno. A partir del 4 casi todo son «comparación siempre cierta» sobre las
+    # constantes de config.example.php, que PHPStan toma por valores fijos.
+    level: 3
+    paths:
+        - lib
+        - v1
+        - cli
+        - index.php
+    # Las constantes de config.php (secretos, no versionado) se toman de la plantilla.
+    bootstrapFiles:
+        - config.example.php

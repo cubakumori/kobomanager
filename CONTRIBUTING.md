@@ -15,9 +15,13 @@ overview read [`ARCHITECTURE.md`](./ARCHITECTURE.md); for setup read [`README.md
 4. Backend tests: `cd api && composer install && composer test` (uses a separate
    `kobomanager_test` DB — see README). This runs both the unit/DB tests and the **HTTP
    integration tests** (`api/tests/http/`), which spin up an ephemeral `php -S` server +
-   a Kobo stub automatically — no extra setup beyond the test DB. CI runs the same suite
-   plus `npm run build` and the i18n parity check (`npm run i18n:check`); see
-   `.github/workflows/ci.yml`.
+   a Kobo stub automatically — no extra setup beyond the test DB. Static analysis:
+   `composer analyse` (PHPStan). Frontend unit tests: `npm test` (Vitest). CI runs all of
+   them plus `npm run build`, the i18n parity check (`npm run i18n:check`) and
+   `npm audit --omit=dev`; see `.github/workflows/ci.yml`.
+5. An endpoint that returns submission data needs no test of its own for column
+   permissions: `FieldScopeContractHttpTest` sweeps the route table. If your endpoint takes
+   a field name or a search term from the client, add it to that test's `QUERY_VARIANTS`.
 
 ## Principles
 

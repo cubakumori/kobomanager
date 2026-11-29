@@ -125,7 +125,7 @@ $rawFilter = trim((string) ($_GET['filter'] ?? ''));
 if ($rawFilter !== '') {
     $advFilter = RowScope::normalize(json_decode($rawFilter, true));
     foreach (RowScope::fields($advFilter) as $f) {
-        if (FieldScope::isHidden($fieldScope, $f)) {
+        if (FieldScope::isHidden($fieldScope, $f) || FieldScope::containsHidden($fieldScope, $f)) {
             ErrorResponse::send('VALIDATION_ERROR', "El filtro usa un campo no disponible: $f");
         }
     }
