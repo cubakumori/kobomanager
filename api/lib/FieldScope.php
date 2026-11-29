@@ -83,9 +83,27 @@ class FieldScope {
         return $rule['hidden'] ?? [];
     }
 
-    /** ¿La clave `$key` está oculta para esta regla? */
+    /**
+     * Forma canónica de una clave venida de fuera (filtro, `?values=`, xpath de un
+     * adjunto) para compararla con la denylist:
+     *   - sin `\` ni `"`: RowScope::jsonPath() los descarta al construir la ruta
+     *     JSON, así que `re"gion` consultaría `region`; la comprobación debe ver la
+     *     MISMA clave que acabará consultándose;
+     *   - sin índices de repetición: Kobo da el xpath de un adjunto dentro de un
+     *     grupo repetido como `grupo[2]/foto`, y el esquema lo llama `grupo/foto`.
+     */
+    public static function canonicalKey(string $key): string {
+        $key = str_replace(['\\', '"'], '', $key);
+        return (string) preg_replace('/\[\d+\]/', '', $key);
+    }
+
+    /** ¿La clave `$key` está oculta para esta regla? (compara su forma canónica) */
     public static function isHidden(?array $rule, string $key): bool {
-        return $rule !== null && in_array($key, $rule['hidden'], true);
+        if ($rule === null) {
+            return false;
+        }
+        return in_array($key, $rule['hidden'], true)
+            || in_array(self::canonicalKey($key), $rule['hidden'], true);
     }
 
     /** Lista de claves de solo lectura (o [] si no hay restricción). */
@@ -95,7 +113,11 @@ class FieldScope {
 
     /** ¿La clave `$key` es de solo lectura (visible pero no editable)? */
     public static function isReadonly(?array $rule, string $key): bool {
-        return $rule !== null && in_array($key, $rule['readonly'] ?? [], true);
+        if ($rule === null) {
+            return false;
+        }
+        $ro = $rule['readonly'] ?? [];
+        return in_array($key, $ro, true) || in_array(self::canonicalKey($key), $ro, true);
     }
 
     /**
@@ -123,6 +145,28 @@ class FieldScope {
             return $resolved;
         }
         $hidden = array_flip($rule['hidden']);
+        // FormSchema::resolve registra cada campo también bajo su nombre HOJA
+        // (`g_a/region` → `region`). Ese alias se retira junto con la ruta completa,
+        // salvo que otro campo agrupado VISIBLE comparta la hoja (`g_b/region`):
+        // entonces el alias sigue siendo válido para él.
+        $allKeys = ($resolved['labels'] ?? []) + ($resolved['options'] ?? []) + array_flip($resolved['multi'] ?? []);
+        $visibleLeaves = [];
+        foreach (array_keys($allKeys) as $key) {
+            $key   = (string) $key;
+            $slash = strrpos($key, '/');
+            if ($slash !== false && !isset($hidden[$key])) {
+                $visibleLeaves[substr($key, $slash + 1)] = true;
+            }
+        }
+        foreach (array_keys($hidden) as $key) {
+            $key   = (string) $key;
+            $slash = strrpos($key, '/');
+            if ($slash === false) continue;
+            $leaf = substr($key, $slash + 1);
+            if (!isset($visibleLeaves[$leaf])) {
+                $hidden[$leaf] = true;
+            }
+        }
         foreach (['labels', 'options'] as $k) {
             if (isset($resolved[$k]) && is_array($resolved[$k])) {
                 $resolved[$k] = array_diff_key($resolved[$k], $hidden);
@@ -151,19 +195,21 @@ class FieldScope {
         if ($rule === null) {
             return $payload;
         }
-        $hidden = $rule['hidden'];
-        foreach ($hidden as $k) {
-            unset($payload[$k]);
-        }
+        $hidden    = $rule['hidden'];
+        $hiddenMap = array_flip($hidden);
+        $payload   = self::strip($payload, $hiddenMap);
 
         // Adjuntos de campos ocultos: fuera (el proxy/galería no debe exponerlos).
+        // El xpath de un adjunto en un grupo repetido lleva índice (`grupo[2]/foto`):
+        // se compara su forma canónica.
         if (isset($payload['_attachments']) && is_array($payload['_attachments'])) {
-            $hiddenMap = array_flip($hidden);
             $payload['_attachments'] = array_values(array_filter(
                 $payload['_attachments'],
                 function ($a) use ($hiddenMap) {
                     $field = is_array($a) ? ($a['question_xpath'] ?? null) : null;
-                    return $field === null || !isset($hiddenMap[$field]);
+                    return $field === null
+                        || (!isset($hiddenMap[(string) $field])
+                            && !isset($hiddenMap[self::canonicalKey((string) $field)]));
                 }
             ));
         }
@@ -175,5 +221,30 @@ class FieldScope {
         }
 
         return $payload;
+    }
+
+    /**
+     * Quita las claves ocultas de un nivel del payload y baja a los GRUPOS REPETIDOS:
+     * Kobo entrega un `begin_repeat` como lista de objetos bajo la clave del grupo,
+     * y dentro cada respuesta lleva su ruta completa (`grupo/pregunta`; los repeats
+     * anidados, otra lista dentro). Sin bajar, un campo oculto de un repeat seguiría
+     * saliendo. Los metadatos `_*` (adjuntos, notas, geolocalización) no se recorren.
+     */
+    private static function strip(array $node, array $hiddenMap): array {
+        foreach ($node as $k => $v) {
+            $k = (string) $k;
+            if (isset($hiddenMap[$k])) {
+                unset($node[$k]);
+                continue;
+            }
+            if (is_array($v) && $v !== [] && array_is_list($v) && !str_starts_with($k, '_')) {
+                foreach ($v as $i => $item) {
+                    if (is_array($item) && !array_is_list($item)) {
+                        $node[$k][$i] = self::strip($item, $hiddenMap);
+                    }
+                }
+            }
+        }
+        return $node;
     }
 }

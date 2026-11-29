@@ -166,7 +166,9 @@ if ($method === 'PUT') {
     }
 
     ErrorResponse::ok([
-        'data'           => $res['data'],
+        // Mismo recorte que el GET: la edición devuelve el payload completo tal como
+        // quedó en Kobo, y quien edita puede tener columnas ocultas.
+        'data'           => FieldScope::apply($fieldScope, is_array($res['data']) ? $res['data'] : [], $schemaRaw),
         'submission_uid' => $res['submission_uid'],
     ]);
 }

@@ -372,4 +372,53 @@ final class SubmissionsHttpTest extends HttpTestCase
         $this->assertStringNotContainsString('Beto', $sheet);
         @unlink($jar);
     }
+
+    // ---------- revisión nov-2026 ----------
+
+    public function testHiddenFieldCannotBeReachedWithQuotesOrBackslashes(): void
+    {
+        // RowScope::jsonPath descarta `"` y `\`: `se"cret` consultaba `secret`
+        // saltándose la comprobación de campo oculto (que veía el texto crudo).
+        $uid = $this->seedUser('viewer', 'v@test.local', 'Secret123!');
+        $accId  = $this->seedAccount();
+        $formId = $this->seedForm($accId);
+        $this->seedSubmission($formId, 'h1', ['_id' => 1, 'name' => 'Ana', 'secret' => 's1']);
+        $this->grant($uid, $formId, view: true, fieldFilter: ['hidden' => ['secret']]);
+        $jar = $this->login('v@test.local', 'Secret123!');
+
+        foreach (['se"cret', 'sec\\ret', '"secret"'] as $variant) {
+            $res = $this->request('GET', "forms/$formId/scope-fields?values=" . urlencode($variant), null, $jar);
+            $this->assertSame(404, $res['status'], "values=$variant");
+
+            $filter = json_encode(['groups' => [['conditions' => [['field' => $variant, 'op' => 'in', 'values' => ['s1']]]]]]);
+            foreach (['submissions', 'export'] as $ep) {
+                $res = $this->request('GET', "forms/$formId/$ep?filter=" . urlencode($filter), null, $jar);
+                $this->assertSame(422, $res['status'], "$ep filter=$variant");
+            }
+        }
+        @unlink($jar);
+    }
+
+    public function testHiddenFieldInsideRepeatGroupIsStrippedFromListAndDetail(): void
+    {
+        $uid = $this->seedUser('viewer', 'v@test.local', 'Secret123!');
+        $accId  = $this->seedAccount();
+        $formId = $this->seedForm($accId);
+        $this->seedSubmission($formId, 'r1', [
+            '_id' => 1, 'name' => 'Ana',
+            'hogar' => [['hogar/dni' => 'DNI-777', 'hogar/edad' => '9']],
+            '_attachments' => [['uid' => 'att1', 'question_xpath' => 'hogar[1]/dni', 'filename' => 'u/dni-foto.jpg', 'mimetype' => 'image/jpeg']],
+        ]);
+        $this->grant($uid, $formId, view: true, fieldFilter: ['hidden' => ['hogar/dni']]);
+        $jar = $this->login('v@test.local', 'Secret123!');
+
+        foreach (["forms/$formId/submissions", "submissions/r1?form=$formId"] as $path) {
+            $res = $this->request('GET', $path, null, $jar);
+            $this->assertSame(200, $res['status'], $path);
+            $this->assertStringNotContainsString('DNI-777', $res['raw'], $path);
+            $this->assertStringNotContainsString('dni-foto', $res['raw'], $path);
+            $this->assertStringContainsString('hogar\/edad', $res['raw'], $path);
+        }
+        @unlink($jar);
+    }
 }

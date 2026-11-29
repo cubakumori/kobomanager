@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, defineAsyncComponent, onMounted, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { publicApi } from '../services/api'
@@ -284,7 +284,8 @@ async function loadActiveView() {
   } else if (view.value === 'review') {
     await loadReview()
   } else if (meta.value?.expose_list) {
-    await loadList(1)
+    // Al volver de un detalle se conserva la página en la que estaba el visitante.
+    await loadList(list.value.page || 1)
   }
 }
 
@@ -301,7 +302,17 @@ watch(
   },
 )
 
-onMounted(loadMeta)
+// Un enlace compartido es una URL con secreto: que ningún buscador la indexe si
+// acaba publicada en alguna parte. La etiqueta vive solo mientras se ve el enlace.
+let robotsTag = null
+onMounted(() => {
+  robotsTag = document.createElement('meta')
+  robotsTag.name = 'robots'
+  robotsTag.content = 'noindex, nofollow'
+  document.head.appendChild(robotsTag)
+  loadMeta()
+})
+onBeforeUnmount(() => robotsTag?.remove())
 </script>
 
 <template>

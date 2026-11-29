@@ -68,8 +68,10 @@ $exposeAttachments = (bool) ($link['expose_attachments'] ?? 0)
     && Settings::shareAttachmentsPolicy() === 'require_password';
 $attachments       = $exposeAttachments ? Attachments::forPayload($payload) : [];
 
-// Los metadatos de adjuntos nunca viajan en el JSON de datos.
-unset($payload['_attachments']);
+// El mapa se deriva del payload completo; lo que viaja como `data` va sin metadatos
+// de Kobo (`_attachments`, `_submitted_by`, `_validation_status`, `_notes`…).
+$geo     = Geo::features($payload, $schema, $resolved['labels']);
+$payload = ShareLink::publicData($payload);
 
 ErrorResponse::ok([
     'submission_uid'     => $sub['submission_uid'],
@@ -81,7 +83,7 @@ ErrorResponse::ok([
     'label_mode'         => Settings::labelMode(),
     'field_truncate'     => Settings::fieldTruncate(),
     'schema'             => $resolved,
-    'geo'                => Geo::features($payload, $schema, $resolved['labels']),
+    'geo'                => $geo,
     'expose_attachments' => $exposeAttachments,
     'attachments'        => $attachments,
 ]);

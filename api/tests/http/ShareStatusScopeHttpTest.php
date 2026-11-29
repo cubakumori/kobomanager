@@ -79,4 +79,29 @@ final class ShareStatusScopeHttpTest extends HttpTestCase
         $this->assertSame(200, $res['status']);
         $this->assertSame(3, $res['json']['data']['total']);
     }
+
+    public function testPublicDataCarriesNoKoboMetadata(): void
+    {
+        // La vista pública no pinta los `_*`, pero el JSON los llevaba: usuario de
+        // Kobo del encuestador, quién validó, notas y URL de descarga de adjuntos.
+        $accId  = $this->seedAccount();
+        $formId = $this->seedForm($accId);
+        $this->seedSubmission($formId, 'm1', [
+            '_id' => 1, 'q' => 'visible',
+            '_submitted_by' => 'encuestador_kobo',
+            '_validation_status' => ['uid' => 'validation_status_approved', 'by_whom' => 'jefa_kobo'],
+            '_notes' => ['nota-interna'],
+            '_attachments' => [['uid' => 'a1', 'download_url' => 'https://kf.example/secreto.jpg', 'question_xpath' => 'foto']],
+        ]);
+        $link = $this->createLink($formId, ['expose_detail' => true]);
+
+        foreach (["public/share/{$link['token']}/submissions", "public/share/{$link['token']}/submissions/m1"] as $path) {
+            $res = $this->request('GET', $path);
+            $this->assertSame(200, $res['status'], $path . ' ' . $res['raw']);
+            $this->assertStringContainsString('visible', $res['raw'], $path);
+            foreach (['encuestador_kobo', 'jefa_kobo', 'nota-interna', 'kf.example', '_submitted_by'] as $leak) {
+                $this->assertStringNotContainsString($leak, $res['raw'], "$path filtra $leak");
+            }
+        }
+    }
 }

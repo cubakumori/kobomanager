@@ -12,8 +12,10 @@
  *     el error real sea visible en vez de un «no-response» opaco. Solo se cachean
  *     respuestas 200 (nunca errores ni redirecciones).
  *
- * La caché de datos (km-api/km-att) se borra al cerrar sesión desde la app
- * (src/composables/offline.js); el precache del shell se conserva.
+ * La caché de datos (km-api/km-att) se borra al cerrar sesión, al caducar la
+ * sesión (401) y al iniciar sesión (src/stores/auth.js → composables/offline.js):
+ * no es por usuario, así que no debe sobrevivir a un cambio de cuenta en el mismo
+ * dispositivo. El precache del shell se conserva.
  */
 import { clientsClaim } from 'workbox-core'
 import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching'
@@ -94,6 +96,17 @@ registerRoute(
       new ExpirationPlugin({ maxEntries: 15, maxAgeSeconds: 3600 }),
     ],
   }),
+)
+
+// Descargas (CSV/XLSX de envíos y de calidad, copia de seguridad de la BD): SIEMPRE
+// de la red y nunca a Cache Storage. Con la ruta genérica de abajo un volcado
+// completo de la BD quedaba 7 días en el dispositivo y, si el servidor tardaba más
+// de 4 s en generarlo, se entregaba en silencio el archivo ANTERIOR.
+registerRoute(
+  ({ url, request }) =>
+    request.method === 'GET' &&
+    (/^\/api\/v1\/admin\/(db|demo)\//.test(url.pathname) || /^\/api\/v1\/.*\/export$/.test(url.pathname)),
+  new NetworkOnly(),
 )
 
 // Resto del API (solo GET): red primero; sin red o timeout → lo último visto (un 5xx

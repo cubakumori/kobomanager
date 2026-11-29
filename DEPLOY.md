@@ -284,6 +284,10 @@ location = /sw.js { add_header Cache-Control "no-cache"; }   # PWA: revalidate p
 location /api/ {
     location ~ ^/api/(lib|cron|cli|tests|vendor)/ { deny all; }
     location ~ ^/api/config.*\.php$            { deny all; }
+    # Endpoint scripts only run through the front controller (index.php: CSRF,
+    # security headers, schema check, router). Requested by file name they would
+    # otherwise be executed directly by the nested `\.php$` block below.
+    location ~ ^/api/v1/.*\.php$               { deny all; }
 
     try_files $uri /api/index.php$is_args$args;
 
@@ -297,7 +301,8 @@ location /api/ {
 
 > Without the `deny` blocks, Nginx serves `api/lib/*.php` and `api/config.php` as plain
 > text. Verify after deploy: `curl https://yourdomain.com/api/config.php` must **not**
-> return the file (expect 403/404), and `…/api/lib/DB.php` likewise.
+> return the file (expect 403/404), and `…/api/lib/DB.php` likewise;
+> `…/api/v1/health.php` must also be 403/404 while `…/api/v1/health` answers.
 
 ## 7. Cron jobs
 

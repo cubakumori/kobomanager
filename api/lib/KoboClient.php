@@ -30,12 +30,54 @@ class KoboClient {
         $this->apiToken  = $apiToken;
     }
 
-    /** Lista los formularios (assets de tipo 'survey') de la cuenta. */
-    public function getAssets(): array {
-        $data    = $this->httpGet('/api/v2/assets/', ['format' => 'json', 'limit' => 1000]);
-        $results = $data['results'] ?? [];
-        $surveys = array_filter($results, fn($a) => ($a['asset_type'] ?? '') === 'survey');
-        return array_values($surveys);
+    /**
+     * Lista los formularios (assets de tipo 'survey') de la cuenta, PAGINANDO.
+     *
+     * El descubrimiento borra los formularios locales que no aparecen en este
+     * listado, así que tiene que ser completo: se sigue `next` hasta el final (el
+     * servidor puede topar la página por debajo del `limit` pedido, igual que en
+     * los envíos) y, si no se llega al final, se lanza en vez de devolver una lista
+     * parcial que se interpretaría como «el resto se borró en Kobo».
+     */
+    public function getAssets(int $pageSize = 1000, int $maxPages = 200): array {
+        $surveys = [];
+        $offset  = 0;
+        for ($page = 0; $page < $maxPages; $page++) {
+            $data    = $this->httpGet('/api/v2/assets/', ['format' => 'json', 'limit' => $pageSize, 'offset' => $offset]);
+            $results = $data['results'] ?? null;
+            if (!is_array($results)) {
+                throw new KoboException('KOBO_BAD_RESPONSE', 'Kobo devolvió un listado de formularios no válido');
+            }
+            foreach ($results as $a) {
+                if (($a['asset_type'] ?? '') === 'survey') {
+                    $surveys[] = $a;
+                }
+            }
+            if (($data['next'] ?? null) === null) {
+                return $surveys;
+            }
+            if (!$results) {
+                break; // `next` sin resultados: respuesta anómala, no se puede dar por completo
+            }
+            $offset += count($results);
+        }
+        throw new KoboException('KOBO_BAD_RESPONSE', 'El listado de formularios de Kobo quedó incompleto; no se ha cambiado nada');
+    }
+
+    /**
+     * Origen (esquema + host + puerto) de una URL de servidor, en minúsculas, o
+     * null si no es http(s). Sirve para decidir si dos URL apuntan al mismo
+     * servidor antes de mandarle un token guardado.
+     */
+    public static function origin(string $url): ?string {
+        $p      = parse_url(trim($url));
+        $scheme = strtolower((string) ($p['scheme'] ?? ''));
+        $host   = strtolower((string) ($p['host'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return null;
+        }
+        $port = (int) ($p['port'] ?? ($scheme === 'https' ? 443 : 80));
+        return "$scheme://$host:$port";
     }
 
     /**
@@ -47,7 +89,9 @@ class KoboClient {
         $asset = $this->httpGet("/api/v2/assets/$assetUid/", ['format' => 'json']);
         $links = $asset['deployment__links'] ?? [];
         foreach (['url', 'offline_url', 'single_url', 'preview_url', 'iframe_url'] as $k) {
-            if (!empty($links[$k])) {
+            // Solo http(s): el navegador abre esta URL tal cual (nunca `javascript:` u
+            // otro esquema que un servidor Kobo manipulado pudiera devolver).
+            if (!empty($links[$k]) && is_string($links[$k]) && preg_match('#^https?://#i', $links[$k])) {
                 return $links[$k];
             }
         }

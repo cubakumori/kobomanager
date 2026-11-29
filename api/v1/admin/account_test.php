@@ -28,9 +28,14 @@ if (!filter_var($serverUrl, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i',
 $token = isset($body['api_token']) && is_string($body['api_token']) ? trim($body['api_token']) : '';
 if ($token === '') {
     $accId = (int) ($body['account_id'] ?? 0);
-    $acc   = $accId > 0 ? DB::run('SELECT api_token FROM kobo_accounts WHERE id = ?', [$accId])->fetch() : null;
+    $acc   = $accId > 0 ? DB::run('SELECT api_token, server_url FROM kobo_accounts WHERE id = ?', [$accId])->fetch() : null;
     if (!$acc) {
         ErrorResponse::send('VALIDATION_ERROR', 'Falta el API token');
+    }
+    // El token guardado solo se manda al servidor para el que se guardó: con otra
+    // URL, esta prueba lo entregaría a un host arbitrario.
+    if (KoboClient::origin($serverUrl) !== KoboClient::origin((string) $acc['server_url'])) {
+        ErrorResponse::send('VALIDATION_ERROR', 'Has cambiado la URL del servidor: vuelve a pegar el API token para probar la conexión');
     }
     $token = TokenVault::decrypt($acc['api_token']);
 }

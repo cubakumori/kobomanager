@@ -99,12 +99,20 @@ function fmt(v) {
   return v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')
 }
 
+// Cada carga lleva un número de secuencia: con «siguiente» pulsado dos veces seguidas
+// la respuesta del envío anterior podía llegar DESPUÉS y quedarse en pantalla con la
+// ruta ya en el siguiente — y la revisión (que va por la ruta) caía en otro envío.
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
+  const subId = route.params.subId
+  const formId = route.params.id
   loading.value = true
   error.value = ''
   try {
     // `form` acota el uid al formulario mostrado (el uid es único por formulario).
-    const { data } = await api.get(`/submissions/${route.params.subId}`, { params: { form: route.params.id } })
+    const { data } = await api.get(`/submissions/${subId}`, { params: { form: formId } })
+    if (seq !== loadSeq) return
     sub.value = data.data
     schema.value = data.data.schema ?? null
     labelMode.value = data.data.label_mode ?? 'raw'
@@ -116,14 +124,14 @@ async function load() {
     editHistory.value = []
     if (data.data.can_edit) {
       try {
-        const h = await api.get(`/submissions/${route.params.subId}/history`, { params: { form: route.params.id } })
-        editHistory.value = h.data.data.edits ?? []
+        const h = await api.get(`/submissions/${subId}/history`, { params: { form: formId } })
+        if (seq === loadSeq) editHistory.value = h.data.data.edits ?? []
       } catch { /* silencioso: el historial es secundario */ }
     }
   } catch (e) {
-    error.value = apiError(e, t('detail.loadError'))
+    if (seq === loadSeq) error.value = apiError(e, t('detail.loadError'))
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

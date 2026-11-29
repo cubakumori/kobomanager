@@ -18,7 +18,7 @@
  *
  * Sin dependencias npm: usa solo Node y el binario `zip` del sistema (vía
  * execFileSync con argumentos en array, sin shell). La misma lógica la puede
- * invocar un workflow de CI (ver .github/workflows/release.yml).
+ * invocar un workflow de CI (todavía no hay ninguno: el zip se genera en local).
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'

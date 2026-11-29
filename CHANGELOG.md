@@ -4,6 +4,91 @@ Todos los cambios notables de KoboManager. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.59.0] - 2026-11-29
+
+Revisión de noviembre: código y documentación completos. Cada hallazgo se verificó en el
+código (y varios contra la BD de desarrollo) antes de tocar nada.
+
+### Seguridad
+
+- **Permisos por columna: un campo oculto ya no se alcanza con comillas o barras
+  invertidas.** `RowScope::jsonPath()` descarta `"` y `\` al construir la ruta JSON, pero
+  la comprobación de «campo oculto» miraba el texto crudo: `?values=re"gion` o un filtro
+  avanzado sobre `re"gion` (lista y export) consultaban `region` aunque estuviera oculto.
+  `FieldScope::isHidden/isReadonly` comparan ahora la forma canónica de la clave
+  (`FieldScope::canonicalKey`).
+- **Editar un envío no devuelve las columnas ocultas.** El `PUT submissions/{uid}`
+  respondía con el payload completo tal como quedó en Kobo; ahora pasa por el mismo
+  `FieldScope::apply` que el GET.
+- **Campos ocultos dentro de grupos repetidos.** Kobo entrega un `begin_repeat` como
+  lista de objetos bajo la clave del grupo y el xpath de sus adjuntos con índice
+  (`grupo[2]/foto`): ocultar `grupo/foto` no quitaba ni el valor ni el adjunto.
+  `FieldScope::apply` baja a los repeats (también anidados) y normaliza el índice; los
+  proxies de adjuntos (interno y público) usan la misma comparación.
+- **La etiqueta de un campo oculto agrupado ya no sale por su alias hoja**
+  (`g_a/vih` → `vih` en el esquema resuelto), salvo que otro campo visible comparta la hoja.
+- **Enlaces públicos sin metadatos de Kobo.** El JSON de lista y detalle llevaba
+  `_submitted_by`, `_validation_status` (quién validó), `_notes`, `_tags` y, en la lista,
+  `_attachments` con las URL de descarga aunque el enlace no expusiera adjuntos. La vista
+  nunca los pintó; ahora no viajan (`ShareLink::publicData`).
+- **Límite de intentos por cuenta inmune a variantes del email.** `users.email` se compara
+  sin distinguir mayúsculas ni acentos, así que `ádmin@…` encuentra la cuenta de `admin@…`
+  pero abría un cubo de intentos nuevo. La clave es ahora el `WEIGHT_STRING` del email bajo
+  la colación de la columna.
+- **El token guardado de una cuenta Kobo solo se envía a su servidor.** «Probar conexión»
+  con el token guardado y otra URL, o cambiar la URL de una cuenta sin volver a pegar el
+  token, lo habrían entregado a un host distinto: ambos casos responden 422. La URL del
+  servidor debe ser `http(s)` también al crear y editar.
+- **Web Push: el endpoint debe ser un servicio de push público.** Cualquier usuario podía
+  registrar una URL `https` interna y el servidor le hacía un POST en cada aviso (SSRF
+  ciego). Se rechazan IP literales, `localhost`, nombres internos, puertos distintos de 443
+  y credenciales; en el envío se resuelve el host, se descarta si alguna IP es
+  privada/reservada y se fija la IP resuelta. Máximo de 20 dispositivos por usuario.
+- **Activar el 2FA pide la contraseña actual** (`POST profile/totp/init { password }`):
+  una sesión ajena abierta ya no puede enrolar su propio autenticador y dejar fuera al
+  titular.
+- **Restaurar una copia valida la sentencia entera, no su prefijo.** El validador aceptaba
+  cualquier `SET …` y cualquier cosa tras `INSERT INTO tabla`, incluidos comentarios
+  ejecutables `/*! … */`, subconsultas u `ON DUPLICATE KEY`. Ahora solo pasan los dos `SET`
+  que emite el volcado y los `INSERT … VALUES` con valores literales.
+- **Caché sin conexión (PWA)**: las cachés de datos del service worker no son por usuario
+  y solo se vaciaban en el logout explícito; se vacían también al caducar la sesión (401)
+  y al iniciar sesión. Los exports (CSV/XLSX) y la copia de seguridad de la BD ya no pasan
+  por la caché: antes el volcado quedaba 7 días en el dispositivo y, con el servidor lento,
+  se entregaba el archivo anterior.
+- El enlace de Enketo solo se abre si es `http(s)` y la pestaña nueva no conserva
+  `window.opener`; el `mailto:` de la bandeja de mensajes codifica la dirección; las
+  páginas de enlaces compartidos llevan `noindex`; cerrar sesión da de baja la suscripción
+  push del dispositivo.
+
+### Arreglado
+
+- **El descubrimiento de formularios ya no puede borrar formularios por un listado
+  incompleto.** `KoboClient::getAssets` pedía una sola página; lo que quedara fuera se
+  interpretaba como «borrado en Kobo» y se eliminaba con su caché y revisiones. Ahora
+  pagina hasta el final y, si Kobo no devuelve **ningún** formulario para una cuenta que
+  sí tiene formularios aquí (token de otra cuenta, URL equivocada), la sincronización
+  falla sin borrar nada.
+- **La copia de seguridad y la semilla de la demo incluyen `member_aliases`** (alias de
+  miembros y equipos por formulario), que se omitía en silencio.
+- **Detalle de envío**: pulsar «siguiente» dos veces seguidas podía dejar en pantalla el
+  envío anterior con la ruta ya en el siguiente (y la revisión caía en otro envío); las
+  respuestas obsoletas se descartan.
+- El enlace público conserva la página de la lista al volver de un detalle.
+- La búsqueda restringida a campos visibles evalúa como máximo 8 palabras.
+
+### Mantenimiento
+
+- `npm audit fix`: axios, vue, follow-redirects, source-map-js, vite y shell-quote al día
+  (de 21 avisos a 8). Quedan los de `vue-i18n` 10 (exige la v11; no explotable aquí: no
+  hay `v-html`) y los de `glob`/`minimatch` vía `workbox-build` (solo en el build).
+- CI con `permissions: contents: read`. `DEPLOY.md`: el bloque de Nginx deniega la
+  ejecución directa de `api/v1/*.php`.
+
+> Sin cambios de esquema ni de configuración. Con Nginx, añade a tu configuración la
+> línea `location ~ ^/api/v1/.*\.php$ { deny all; }` (ver DEPLOY.md). Las copias de
+> seguridad antiguas siguen restaurándose (no traen alias: se vacían al restaurar).
+
 ## [1.58.0] - 2026-09-13
 
 Tercera tanda de la revisión de septiembre: usabilidad.

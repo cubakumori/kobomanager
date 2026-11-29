@@ -65,12 +65,56 @@ class DbSnapshot {
      */
     public static function validate(array $stmts, array $allowedTables): void {
         foreach ($stmts as $stmt) {
-            $s = self::stripComments($stmt);
-            if (preg_match('/^SET\s/i', $s)) continue;
-            if (preg_match('/^INSERT\s+INTO\s+`?(\w+)`?\s/i', $s, $m)
-                && in_array($m[1], $allowedTables, true)) continue;
+            $s    = self::stripComments($stmt);
+            // Se valida el ESQUELETO: la sentencia con cada literal de cadena reducido
+            // a `''`. Así un `/*! … */` (que MySQL/MariaDB EJECUTAN), un subselect o un
+            // `ON DUPLICATE KEY` no pueden esconderse tras un prefijo válido, y el
+            // contenido de los datos (que sí puede llevar `/*` o `SELECT`) no molesta.
+            $bare = self::withoutStrings($s);
+            if ($bare !== null) {
+                // Solo los SET que emite dump().
+                if (preg_match('/^SET\s+(?:NAMES\s+utf8mb4|FOREIGN_KEY_CHECKS\s*=\s*[01])$/i', $bare)) continue;
+                // INSERT INTO `tabla` (`col`, …) VALUES (…), (…) con valores literales:
+                // NULL, números y cadenas. La clase de caracteres no permite deletrear
+                // ninguna palabra clave (solo N, U, L y la E de la notación científica).
+                if (preg_match('/^INSERT\s+INTO\s+`?(\w+)`?\s*\([`\w\s,]*+\)\s*VALUES\s[\s(),.\d+\-eENUL\']*+$/', $bare, $m)
+                    && in_array($m[1], $allowedTables, true)) continue;
+            }
             throw new RuntimeException('Sentencia no permitida en el volcado: ' . substr($s, 0, 80) . '…');
         }
+    }
+
+    /**
+     * Devuelve la sentencia con cada cadena `'…'` sustituida por `''` (respeta el
+     * escape con barra invertida y la comilla doblada), o null si queda una cadena
+     * sin cerrar o hay comillas dobles fuera de cadena (dump() nunca las emite y
+     * según el sql_mode serían cadena o identificador).
+     */
+    private static function withoutStrings(string $s): ?string {
+        $out = '';
+        $len = strlen($s);
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $s[$i];
+            if ($ch === '"') {
+                return null;
+            }
+            if ($ch !== "'") {
+                $out .= $ch;
+                continue;
+            }
+            for ($i++; ; $i++) {
+                if ($i >= $len) {
+                    return null; // cadena sin cerrar
+                }
+                if ($s[$i] === '\\') { $i++; continue; }
+                if ($s[$i] === "'") {
+                    if (($s[$i + 1] ?? '') === "'") { $i++; continue; }
+                    break;
+                }
+            }
+            $out .= "''";
+        }
+        return $out;
     }
 
     /**

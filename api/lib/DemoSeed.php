@@ -19,11 +19,12 @@ class DemoSeed {
      *  lista del backup COMPLETO (lib/DbBackup añade audit_log + contact_messages), así
      *  que toda tabla de DATOS duraderos debe estar aquí o se omite en silencio del
      *  backup. `sample_targets`/`sample_target_history` (plan de muestra e histórico) y
-     *  `user_form_favorites` (favoritos por usuario) van después de `forms`/`users`. */
+     *  `user_form_favorites` (favoritos por usuario) van después de `forms`/`users`;
+     *  `member_aliases` (alias de miembros por formulario) faltó hasta la 1.59.0. */
     public const SEEDED_TABLES = [
         'kobo_accounts', 'users', 'forms', 'submissions_cache', 'submission_reviews',
         'user_form_permissions', 'notification_config', 'settings', 'share_links',
-        'sample_targets', 'sample_target_history', 'user_form_favorites',
+        'sample_targets', 'sample_target_history', 'user_form_favorites', 'member_aliases',
     ];
 
     /** Tablas efímeras: nunca se exportan y el reset las vacía (rastro de visitantes). */

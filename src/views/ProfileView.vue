@@ -263,6 +263,7 @@ const totpBusy = ref(false)
 const totpSecret = ref('')          // enrolamiento en curso (secreto manual)
 const totpQr = ref('')              // dataURL del QR
 const totpConfirmCode = ref('')
+const totpPassword = ref('')        // contraseña actual: la exige el arranque del enrolamiento
 const recoveryCodes = ref([])       // en claro solo tras confirmar; luego jamás
 const totpDisableCode = ref('')
 // Llegada forzada por la política (?totp=required): aviso destacado en la tarjeta.
@@ -282,7 +283,8 @@ async function totpStart() {
   totpError.value = ''
   recoveryCodes.value = []
   try {
-    const { data } = await api.post('/profile/totp/init')
+    const { data } = await api.post('/profile/totp/init', { password: totpPassword.value })
+    totpPassword.value = ''
     totpSecret.value = data.data.secret
     totpQr.value = await QRCode.toDataURL(data.data.otpauth_uri, { width: 220, margin: 1 })
     totpConfirmCode.value = ''
@@ -562,17 +564,26 @@ onMounted(() => {
 
       <template v-if="totp">
         <!-- Sin 2FA y sin enrolamiento en curso: botón de arranque -->
-        <div v-if="!totp.enabled && !totpQr" class="flex items-center gap-3">
+        <form v-if="!totp.enabled && !totpQr" class="flex flex-wrap items-center gap-3" @submit.prevent="totpStart">
+          <input
+            v-model="totpPassword"
+            type="password"
+            autocomplete="current-password"
+            required
+            :disabled="demoMode"
+            :placeholder="$t('profile.currentPassword')"
+            :aria-label="$t('profile.currentPassword')"
+            class="w-56 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/30"
+          />
           <button
-            type="button"
-            :disabled="demoMode || totpBusy"
+            type="submit"
+            :disabled="demoMode || totpBusy || !totpPassword"
             class="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60"
             :title="demoMode ? $t('common.demoDisabled') : undefined"
-            @click="totpStart"
           >
             {{ totpBusy ? $t('common.saving') : $t('profile.totpEnable') }}
           </button>
-        </div>
+        </form>
 
         <!-- Enrolamiento en curso: QR + secreto manual + confirmación -->
         <div v-else-if="!totp.enabled && totpQr" class="space-y-3">

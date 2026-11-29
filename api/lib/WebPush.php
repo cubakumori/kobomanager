@@ -39,7 +39,15 @@ class WebPush {
      *                        dispositivo está desconectado.
      */
     public static function send(array $sub, string $payload, int $ttl = 3600): int {
-        $endpoint = $sub['endpoint'];
+        $endpoint = (string) $sub['endpoint'];
+        // El endpoint lo aporta el navegador del usuario: antes de que ESTE servidor
+        // le haga un POST se comprueba que es un push service público (anti-SSRF) y
+        // se fija la IP resuelta para que no cambie entre la comprobación y el envío.
+        $pin = self::resolvePublic($endpoint);
+        if ($pin === null) {
+            error_log('WebPush: endpoint rechazado (no es un host público): ' . parse_url($endpoint, PHP_URL_HOST));
+            return 0;
+        }
         $body     = self::encrypt(
             $payload,
             self::b64uDecode($sub['p256dh']),
@@ -61,7 +69,11 @@ class WebPush {
             ],
             CURLOPT_TIMEOUT        => 20,
             CURLOPT_CONNECTTIMEOUT => 10,
-        ]);
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_RESOLVE        => [$pin],
+        ] + (defined('CURLOPT_PROTOCOLS_STR')
+            ? [CURLOPT_PROTOCOLS_STR => 'https']
+            : [CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]));
         $responseBody = curl_exec($ch);
         $netErr       = curl_errno($ch);
         $status       = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -77,6 +89,60 @@ class WebPush {
             }
         }
         return $status;
+    }
+
+    /**
+     * ¿Tiene `$endpoint` FORMA de endpoint de push service? https, puerto 443, sin
+     * credenciales, y un nombre de host público (ni IP literal, ni `localhost`, ni
+     * nombres internos sin punto o `.local`/`.internal`/…). No resuelve DNS: sirve
+     * para validar el alta; la resolución se comprueba en cada envío (resolvePublic).
+     */
+    public static function endpointAllowed(string $endpoint): bool {
+        if (strlen($endpoint) > 2000 || preg_match('/[\s\x00-\x1f]/', $endpoint)) {
+            return false;
+        }
+        $p = parse_url($endpoint);
+        if (!is_array($p) || strtolower((string) ($p['scheme'] ?? '')) !== 'https') {
+            return false;
+        }
+        if (isset($p['user']) || isset($p['pass']) || (isset($p['port']) && (int) $p['port'] !== 443)) {
+            return false;
+        }
+        $host = strtolower(rtrim((string) ($p['host'] ?? ''), '.'));
+        if ($host === '' || !str_contains($host, '.') || str_contains($host, ':') || str_contains($host, '[')) {
+            return false;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP) || preg_match('/^[0-9.]+$|^0x/i', $host)) {
+            return false; // IP literal (también formas raras: decimal, hex)
+        }
+        foreach (['.localhost', '.local', '.internal', '.lan', '.home', '.corp', '.intranet', '.home.arpa'] as $tld) {
+            if (str_ends_with($host, $tld)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Resuelve el host del endpoint y devuelve la entrada `host:443:ip` para
+     * CURLOPT_RESOLVE, o null si el endpoint no es válido o ALGUNA de sus IP es
+     * privada/reservada/loopback (un nombre público que apunta a la red interna).
+     */
+    private static function resolvePublic(string $endpoint): ?string {
+        if (!self::endpointAllowed($endpoint)) {
+            return null;
+        }
+        $host = strtolower(rtrim((string) parse_url($endpoint, PHP_URL_HOST), '.'));
+        $ips  = @gethostbynamel($host);
+        if (!$ips) {
+            return null;
+        }
+        foreach ($ips as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return null;
+            }
+        }
+        return $host . ':443:' . $ips[0];
     }
 
     /** Genera un par de claves VAPID nuevo: ['public' => b64url(65B), 'private' => b64url(32B)]. */

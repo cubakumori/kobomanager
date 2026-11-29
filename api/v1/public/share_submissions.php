@@ -52,7 +52,7 @@ $rows = DB::run(
 $items = array_map(fn($r) => [
     'submission_uid' => $r['submission_uid'],
     'submitted_at'   => $r['submitted_at'],
-    'data'           => FieldScope::apply($fieldScope, json_decode($r['json_payload'], true) ?: [], $schema),
+    'data'           => ShareLink::publicData(FieldScope::apply($fieldScope, json_decode($r['json_payload'], true) ?: [], $schema)),
 ], $rows);
 
 $locale = Settings::defaultLocale();

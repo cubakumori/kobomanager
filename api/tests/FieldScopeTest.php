@@ -247,4 +247,72 @@ final class FieldScopeTest extends DbTestCase
         )->fetch()['c'];
         $this->assertSame(1, $count);
     }
+
+    // ---------- revisión nov-2026: forma canónica, grupos repetidos, alias hoja ----------
+
+    public function testIsHiddenUsesTheKeyThatWillBeQueried(): void
+    {
+        // RowScope::jsonPath descarta `\` y `"`: la comprobación debe ver la misma clave.
+        $rule = ['hidden' => ['region', 'g_a/dni'], 'readonly' => []];
+        $this->assertTrue(FieldScope::isHidden($rule, 're"gion'));
+        $this->assertTrue(FieldScope::isHidden($rule, 'reg\\ion'));
+        $this->assertTrue(FieldScope::isHidden($rule, 'g_a/d"ni'));
+        $this->assertFalse(FieldScope::isHidden($rule, 'nombre'));
+        // Y la ruta que se consultaría para la variante es la del campo oculto.
+        $this->assertSame(RowScope::jsonPath('region'), RowScope::jsonPath('re"gion'));
+    }
+
+    public function testApplyStripsHiddenFieldsInsideRepeatGroups(): void
+    {
+        $rule = ['hidden' => ['g_imgs/img', 'hogar/miembros/dni'], 'readonly' => []];
+        $payload = [
+            'nombre' => 'Ana',
+            'g_imgs' => [
+                ['g_imgs/img' => 'a.jpg', 'g_imgs/nota' => 'uno'],
+                ['g_imgs/img' => 'b.jpg', 'g_imgs/nota' => 'dos'],
+            ],
+            'hogar' => [[
+                'hogar/jefe'     => 'Luis',
+                'hogar/miembros' => [['hogar/miembros/dni' => '123', 'hogar/miembros/edad' => '9']],
+            ]],
+            '_attachments' => [
+                ['question_xpath' => 'g_imgs[1]/img', 'filename' => 'a.jpg'],
+                ['question_xpath' => 'g_imgs[2]/img', 'filename' => 'b.jpg'],
+                ['question_xpath' => 'foto', 'filename' => 'c.jpg'],
+            ],
+        ];
+        $out = FieldScope::apply($rule, $payload);
+
+        $this->assertSame([['g_imgs/nota' => 'uno'], ['g_imgs/nota' => 'dos']], $out['g_imgs']);
+        $this->assertSame('Luis', $out['hogar'][0]['hogar/jefe']);
+        $this->assertSame([['hogar/miembros/edad' => '9']], $out['hogar'][0]['hogar/miembros']);
+        $this->assertSame(['c.jpg'], array_column($out['_attachments'], 'filename'));
+        $this->assertStringNotContainsString('a.jpg', json_encode($out));
+        $this->assertStringNotContainsString('123', json_encode($out));
+    }
+
+    public function testApplySchemaDropsLeafAliasOfHiddenGroupedField(): void
+    {
+        $resolved = [
+            'labels'  => ['g_a/vih' => 'Estado serológico', 'vih' => 'Estado serológico', 'g_a/edad' => 'Edad', 'edad' => 'Edad'],
+            'options' => ['g_a/vih' => ['1' => 'Sí'], 'vih' => ['1' => 'Sí']],
+            'multi'   => ['g_a/vih', 'vih'],
+        ];
+        $out = FieldScope::applySchema(['hidden' => ['g_a/vih'], 'readonly' => []], $resolved);
+        $this->assertSame(['g_a/edad' => 'Edad', 'edad' => 'Edad'], $out['labels']);
+        $this->assertSame([], $out['options']);
+        $this->assertSame([], $out['multi']);
+    }
+
+    public function testApplySchemaKeepsLeafAliasSharedWithVisibleField(): void
+    {
+        $resolved = [
+            'labels'  => ['g_a/region' => 'Región', 'region' => 'Región', 'g_b/region' => 'Región B'],
+            'options' => [],
+            'multi'   => [],
+        ];
+        $out = FieldScope::applySchema(['hidden' => ['g_a/region'], 'readonly' => []], $resolved);
+        $this->assertArrayHasKey('region', $out['labels']);
+        $this->assertArrayNotHasKey('g_a/region', $out['labels']);
+    }
 }

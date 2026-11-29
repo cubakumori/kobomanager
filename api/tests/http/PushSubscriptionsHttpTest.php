@@ -96,4 +96,37 @@ final class PushSubscriptionsHttpTest extends HttpTestCase
         $this->assertSame(200, $res['status']);
         $this->assertSame(VAPID_PUBLIC_KEY, $res['json']['data']['push_public_key']);
     }
+
+    public function testRejectsEndpointsThatAreNotPublicPushServices(): void
+    {
+        // El servidor hace un POST a esta URL en cada aviso: nada de IP literales,
+        // nombres internos, puertos raros ni credenciales (SSRF ciego).
+        $this->seedUser('viewer', 'v@test.local', 'Secret123!');
+        $jar = $this->login('v@test.local', 'Secret123!');
+        foreach ([
+            'https://127.0.0.1/x', 'https://169.254.169.254/latest/meta-data', 'https://localhost/x',
+            'https://[::1]/x', 'https://intranet/x', 'https://db.internal/x', 'https://push.example:8443/x',
+            'https://user:pass@push.example/x', 'https://2130706433/x',
+        ] as $endpoint) {
+            $res = $this->request('POST', 'push/subscriptions', $this->subscribeBody($endpoint), $jar);
+            $this->assertSame(422, $res['status'], $endpoint);
+        }
+        @unlink($jar);
+    }
+
+    public function testDeviceCountIsCappedPerUser(): void
+    {
+        $this->seedUser('viewer', 'v@test.local', 'Secret123!');
+        $jar = $this->login('v@test.local', 'Secret123!');
+        for ($i = 1; $i <= 20; $i++) {
+            $res = $this->request('POST', 'push/subscriptions', $this->subscribeBody("https://push.example/d-$i"), $jar);
+            $this->assertSame(200, $res['status'], "dispositivo $i");
+        }
+        $res = $this->request('POST', 'push/subscriptions', $this->subscribeBody('https://push.example/d-21'), $jar);
+        $this->assertSame(422, $res['status']);
+        // Re-suscribir uno ya registrado sigue permitido.
+        $res = $this->request('POST', 'push/subscriptions', $this->subscribeBody('https://push.example/d-3'), $jar);
+        $this->assertSame(200, $res['status']);
+        @unlink($jar);
+    }
 }

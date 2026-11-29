@@ -179,4 +179,18 @@ final class AuthHttpTest extends HttpTestCase
         $this->assertSame(200, $res['status'], $res['raw']);
         @unlink($jar);
     }
+
+    public function testPerAccountLimitCannotBeDodgedWithAccentOrCaseVariants(): void
+    {
+        // users.email es utf8mb4_unicode_ci: `ácct@…` y `ACCT@…` encuentran la MISMA
+        // fila, así que deben gastar el MISMO cubo (antes cada variante abría uno).
+        $this->seedUser('viewer', 'acct@test.local', 'Secret123!');
+        $variants = ['acct@test.local', 'ácct@test.local', 'ACCT@test.local', 'àcct@test.local', 'acçt@test.local'];
+        for ($i = 1; $i <= 20; $i++) {
+            $res = $this->request('POST', 'auth/login', ['email' => $variants[$i % 5], 'password' => 'bad'], null, ["X-Forwarded-For: 198.51.100.$i"]);
+            $this->assertSame(401, $res['status'], "intento $i");
+        }
+        $res = $this->request('POST', 'auth/login', ['email' => 'acct@test.local', 'password' => 'Secret123!'], null, ['X-Forwarded-For: 198.51.100.99']);
+        $this->assertSame(429, $res['status']);
+    }
 }

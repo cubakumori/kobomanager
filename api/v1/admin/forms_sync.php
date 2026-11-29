@@ -118,8 +118,20 @@ foreach ($accounts as $acc) {
                 array_merge([$accId], $seenUids)
             )->rowCount();
         } else {
-            // Kobo no devolvió ningún formulario para esta cuenta: se borran todos.
-            $removed = DB::run('DELETE FROM forms WHERE kobo_account_id = ?', [$accId])->rowCount();
+            // Kobo no devolvió NINGÚN formulario. Lo normal no es que se hayan borrado
+            // todos, sino un token cambiado por el de otra cuenta, una URL de servidor
+            // distinta o permisos retirados — y el borrado en cascada se llevaría la
+            // caché y las revisiones (que solo viven aquí). Con formularios locales
+            // se aborta sin tocar nada; quien de verdad los eliminó en Kobo los quita
+            // desde «Formularios».
+            $local = (int) DB::run('SELECT COUNT(*) AS c FROM forms WHERE kobo_account_id = ?', [$accId])->fetch()['c'];
+            if ($local > 0) {
+                throw new KoboException(
+                    'KOBO_BAD_RESPONSE',
+                    'Kobo no devolvió ningún formulario para esta cuenta; no se ha borrado nada. Revisa el token y la URL del servidor.'
+                );
+            }
+            $removed = 0;
         }
 
         Audit::log($admin['id'], 'sync_forms', null, null, ['account_id' => $accId, 'forms' => $count, 'skipped' => $skipped, 'deactivated' => $deactivated, 'removed' => $removed]);

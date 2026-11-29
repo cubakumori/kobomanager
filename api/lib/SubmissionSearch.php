@@ -12,6 +12,10 @@
  */
 class SubmissionSearch {
 
+    /** Máx. de palabras que evalúa la búsqueda restringida a campos visibles. */
+    public const MAX_VISIBLE_TOKENS = 8;
+
+
     /**
      * Texto plano buscable de un envío: concatena los valores escalares del
      * payload, SALTÁNDOSE las claves de metadatos de Kobo (las que empiezan por
@@ -110,6 +114,11 @@ class SubmissionSearch {
         if (!$tokens) {
             return ['1=1', []];
         }
+        // Cada token añade un LIKE por CADA campo visible (sin índice): se acota a
+        // MAX_VISIBLE_TOKENS palabras distintas para que una búsqueda de cientos de
+        // palabras —también desde un enlace público, sin sesión— no dispare miles
+        // de JSON_EXTRACT por fila.
+        $tokens = array_slice(array_values(array_unique($tokens)), 0, self::MAX_VISIBLE_TOKENS);
         // Rutas JSON escapadas (reutiliza el escape de barras de RowScope para grupos).
         $jsonPaths = array_map([RowScope::class, 'jsonPath'], $paths);
 

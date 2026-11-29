@@ -26,8 +26,8 @@ if (Request::method() === 'GET') {
 if (Request::method() === 'POST') {
     $in = Request::required(['label', 'server_url', 'email', 'api_token']);
 
-    if (!filter_var($in['server_url'], FILTER_VALIDATE_URL)) {
-        ErrorResponse::send('VALIDATION_ERROR', 'server_url no es una URL válida');
+    if (!filter_var($in['server_url'], FILTER_VALIDATE_URL) || KoboClient::origin($in['server_url']) === null) {
+        ErrorResponse::send('VALIDATION_ERROR', 'server_url no es una URL http(s) válida');
     }
     if (!filter_var($in['email'], FILTER_VALIDATE_EMAIL)) {
         ErrorResponse::send('VALIDATION_ERROR', 'Email no válido');

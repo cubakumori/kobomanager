@@ -51,4 +51,39 @@ final class SqlScriptTest extends TestCase
         $stmts = SqlScript::split('SELECT 1; SELECT 2');
         $this->assertSame(['SELECT 1', 'SELECT 2'], $stmts);
     }
+
+    // ---------- DbSnapshot::validate (lo que acepta una restauración) ----------
+
+    public function testSnapshotValidateAcceptsWhatDumpEmits(): void
+    {
+        DbSnapshot::validate([
+            'SET NAMES utf8mb4',
+            'SET FOREIGN_KEY_CHECKS = 0',
+            "-- tabla settings\nINSERT INTO `settings` (`key`, `value`) VALUES\n('a', 'it\\'s /*! x */ SELECT; ON DUPLICATE'),\n('b', NULL),\n(3, -1.5E+10)",
+        ], ['settings']);
+        $this->addToAssertionCount(1);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('forbiddenStatements')]
+    public function testSnapshotValidateRejects(string $stmt): void
+    {
+        $this->expectException(RuntimeException::class);
+        DbSnapshot::validate([$stmt], ['settings']);
+    }
+
+    public static function forbiddenStatements(): array
+    {
+        return [
+            'comentario ejecutable en SET'    => ["SET @a = 1 /*!50000 , @b = 2 */"],
+            'SET PASSWORD'                    => ["SET PASSWORD = 'x'"],
+            'SET GLOBAL'                      => ['SET GLOBAL max_connections = 1'],
+            'comentario ejecutable en INSERT' => ["INSERT INTO `settings` (`key`) VALUES\n('a') /*!50000 ON DUPLICATE KEY UPDATE `value` = 'x' */"],
+            'ON DUPLICATE KEY'                => ["INSERT INTO `settings` (`key`) VALUES\n('a') ON DUPLICATE KEY UPDATE `value` = 'x'"],
+            'subselect'                       => ["INSERT INTO `settings` (`key`) VALUES\n((SELECT password_hash FROM users LIMIT 1))"],
+            'INSERT … SELECT'                 => ['INSERT INTO `settings` (`key`) SELECT email FROM users'],
+            'tabla fuera de la lista'         => ["INSERT INTO `users` (`id`) VALUES\n(1)"],
+            'DDL'                             => ['DROP TABLE users'],
+            'cadena sin cerrar'               => ["INSERT INTO `settings` (`key`) VALUES\n('a"],
+        ];
+    }
 }

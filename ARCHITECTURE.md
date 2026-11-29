@@ -82,7 +82,8 @@ to HTTP statuses in one table; the frontend maps codes → localized messages (`
   30 s step, 6 digits, ±1‑step window; unit‑tested against both RFCs' official vectors), no
   dependencies — same criterion as the JWT and WebPush. The secret is stored **encrypted with
   `TokenVault`** in `users.totp_secret`; `totp_enabled_at` NULL with a secret = enrolment
-  *pending*. Enrolment: `POST /profile/totp/init` (secret + `otpauth://` URI, QR rendered
+  *pending*. Enrolment: `POST /profile/totp/init` (requires the **current password**, so a
+  hijacked session cannot enrol its own authenticator; returns secret + `otpauth://` URI, QR rendered
   client‑side with the `qrcode` npm package) → `POST /profile/totp/confirm` (a valid code
   activates it and returns **8 single‑use recovery codes shown exactly once** — only bcrypt
   hashes persist in `totp_recovery_codes`). Login becomes **two‑step**: with 2FA on,
@@ -172,10 +173,15 @@ decides *which fields* leave the server. A per‑(user, form) **denylist** of hi
 (`user_form_permissions.field_filter`, JSON `{"hidden":[...]}`) is removed from every read
 path; `NULL`/empty → all fields visible (back‑compatible), admins never restricted. The single
 source of truth is `FieldScope::apply($rule, $payload, $schema)`, called once per decoded
-payload **after** row scoping: it strips hidden data keys, drops `_attachments` whose
-`question_xpath` is hidden, and removes `_geolocation` when a geo field is hidden (so the
-fallback can’t leak a hidden location). `applySchema()` also strips hidden keys from the
-resolved schema so even a field’s **label** isn’t exposed. Enforced in: submission lists,
+payload **after** row scoping: it strips hidden data keys — descending into **repeat
+groups** (lists of objects whose keys are full paths) — drops `_attachments` whose
+`question_xpath` is hidden (repeat indices `group[2]/photo` are normalised first), and
+removes `_geolocation` when a geo field is hidden (so the fallback can’t leak a hidden
+location). `applySchema()` also strips hidden keys **and their leaf aliases** from the
+resolved schema so even a field’s **label** isn’t exposed. Any key that arrives from
+outside (filter field, `?values=`, attachment xpath) is compared in its
+`FieldScope::canonicalKey()` form — the same characters `RowScope::jsonPath()` discards are
+discarded before the check, so `re"gion` cannot reach a hidden `region`. Enforced in: submission lists,
 detail (data + attachments + geo + derived), CSV export (hidden columns dropped), stats
 (hidden `select_one` questions excluded), the authenticated and public attachment proxies
 (reject a hidden field’s attachment even if the `attId` is guessed), and edit (editing a
@@ -315,8 +321,10 @@ IP‑based counting within a time window. Two backends: `login_attempts` (login 
 trips the login throttle. `ShareLink::throttle()` uses the `share` bucket to cap public share
 GETs at 240 req/60 s per IP (anti‑scraping/DoS on a leaked link). Brute force against a
 *specific target* is stopped by a **second, per‑target layer** that IP rotation cannot evade:
-per **account** on login (`login_acct`, 20 failures / 15 min on the email hash — counted for
-unknown emails too, so the 429 is not an existence oracle), per **user** on the TOTP step
+per **account** on login (`login_acct`, 20 failures / 15 min on a hash of the email's
+`WEIGHT_STRING` under the column collation — so case/accent variants that MySQL treats as
+the same address share one bucket; counted for unknown emails too, so the 429 is not an
+existence oracle), per **user** on the TOTP step
 (`totp_user`, 10 / 15 min) and per **link** on share unlock (`unlock.<id>`, 30 / 10 min).
 Passwords themselves are checked by `lib/Password` (minimum length, common‑password list,
 trivial sequences, no personal data) — one policy shared by the admin CRUD, the profile,
@@ -935,8 +943,10 @@ to a new one (key rotation; see `DEPLOY.md §12`).
   *client offline* or timeout it falls back to the last seen data; a server **5xx is
   returned to the app** (not masked as a network error) so real errors stay visible. Only
   200s are cached. `composables/offline.js` exposes
-  `isOnline` (banner in `App.vue`) and `clearDataCaches()`, called on logout so no sensitive
-  data outlives the session on shared devices. The SW is build-only (disabled in dev). It
+  `isOnline` (banner in `App.vue`) and `clearDataCaches()`, called on logout, on session
+  expiry (global 401) and on login — the caches are not per user, so nothing outlives a
+  change of account on a shared device. Downloads (`…/export`, `admin/db/*`) are
+  `NetworkOnly`: never written to Cache Storage, never served stale. The SW is build-only (disabled in dev). It
   also carries the **Web Push handlers**: `push` shows the system notification from the
   (end‑to‑end‑encrypted) payload `{title, body, url, tag}` — count + link only — and
   `notificationclick` focuses an open app tab (or opens one) at the target URL.

@@ -170,8 +170,12 @@ async function openEnketo(f) {
   actionError.value = ''
   try {
     const { data } = await api.get(`/forms/${f.id}/enketo`)
-    if (data.data.url && win) win.location = data.data.url
-    else if (win) win.close()
+    // La URL viene de Kobo: solo http(s), y la pestaña nueva no conserva referencia
+    // a esta (window.opener) para que no pueda redirigirla.
+    if (win && /^https?:\/\//i.test(data.data.url || '')) {
+      win.opener = null
+      win.location = data.data.url
+    } else if (win) win.close()
   } catch (e) {
     if (win) win.close()
     actionError.value = `«${f.name}»: ${apiError(e, t('forms.enketoErr'))}`

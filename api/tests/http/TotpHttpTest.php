@@ -25,7 +25,13 @@ final class TotpHttpTest extends HttpTestCase
     /** Enrola 2FA para la sesión dada; devuelve [secret, recovery_codes]. */
     private function enroll(string $jar): array
     {
+        // Sin la contraseña actual no se arranca el enrolamiento.
         $res = $this->request('POST', 'profile/totp/init', [], $jar);
+        $this->assertSame('PASSWORD_INCORRECT', $res['json']['error']['code'] ?? null, $res['raw']);
+        $res = $this->request('POST', 'profile/totp/init', ['password' => 'nope'], $jar);
+        $this->assertSame('PASSWORD_INCORRECT', $res['json']['error']['code'] ?? null, $res['raw']);
+
+        $res = $this->request('POST', 'profile/totp/init', ['password' => 'Secret123!'], $jar);
         $this->assertSame(200, $res['status'], $res['raw']);
         $secret = $res['json']['data']['secret'];
         $this->assertStringStartsWith('otpauth://totp/', $res['json']['data']['otpauth_uri']);

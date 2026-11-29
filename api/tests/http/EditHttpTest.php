@@ -137,4 +137,23 @@ final class EditHttpTest extends HttpTestCase
         $this->assertSame('123', $payload['dni']);
         @unlink($jar);
     }
+
+    public function testEditResponseDoesNotReturnHiddenFields(): void
+    {
+        // El PUT devolvía el payload completo tal como quedó en Kobo, sin el recorte
+        // de columnas que sí aplica el GET.
+        $uid = $this->seedUser('viewer', 'ed@test.local', 'Secret123!');
+        $accId  = $this->seedAccount(self::koboBase());
+        $formId = $this->seedForm($accId);
+        $this->seedSubmission($formId, 'e1', ['_id' => 11, '_uuid' => 'e1', 'name' => 'Ana', 'secret' => 'TOP-SECRET']);
+        $this->grant($uid, $formId, view: true, edit: true, fieldFilter: ['hidden' => ['secret']]);
+        $jar = $this->login('ed@test.local', 'Secret123!');
+
+        $res = $this->request('PUT', "submissions/e1?form=$formId", ['data' => ['name' => 'Ana María']], $jar);
+        $this->assertSame(200, $res['status'], $res['raw']);
+        $this->assertSame('Ana María', $res['json']['data']['data']['name']);
+        $this->assertArrayNotHasKey('secret', $res['json']['data']['data']);
+        $this->assertStringNotContainsString('TOP-SECRET', $res['raw']);
+        @unlink($jar);
+    }
 }

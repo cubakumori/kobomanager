@@ -77,7 +77,10 @@ function topicLabel(topic) {
 
 function mailtoHref(msg) {
   const subject = encodeURIComponent(`Re: [KoboManager] ${topicLabel(msg.topic)}`)
-  return `mailto:${msg.email}?subject=${subject}`
+  // El email lo escribió un visitante: codificado, para que un `?`/`&` en la parte
+  // local no añada cabeceras (cc, bcc, body) al mensaje del administrador.
+  const to = encodeURIComponent(msg.email).replace(/%40/g, '@')
+  return `mailto:${to}?subject=${subject}`
 }
 
 async function setStatus(msg, status) {

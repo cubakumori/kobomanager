@@ -13,6 +13,31 @@ export function apiError(e, fallback) {
   return e?.response?.data?.error?.message ?? fallback ?? t('errors.generic')
 }
 
+/**
+ * Borra lo que la sesión deja en el dispositivo: las cachés de datos del service
+ * worker (API/adjuntos) y las preferencias por-formulario con datos potencialmente
+ * personales (término de búsqueda persistido). Las de columnas/tema (km.cols.*,
+ * km.theme…) son inocuas y se conservan a propósito.
+ */
+function purgeLocalData() {
+  clearDataCaches()
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('km.view.') || k.startsWith('km.filter.')) localStorage.removeItem(k)
+    }
+  } catch { /* almacenamiento no disponible */ }
+}
+
+/** Da de baja en el servidor la suscripción push de ESTE navegador, si la hay. */
+async function dropPushSubscription() {
+  try {
+    if (!('serviceWorker' in navigator)) return
+    const reg = await navigator.serviceWorker.getRegistration()
+    const sub = reg ? await reg.pushManager?.getSubscription() : null
+    if (sub) await api.delete('/push/subscriptions', { data: { endpoint: sub.endpoint }, skipAuthRedirect: true })
+  } catch { /* sin push, sin red o sesión ya caducada: nada que hacer */ }
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     user: null,        // { id, name, email, role }
@@ -45,6 +70,10 @@ export const useAuthStore = defineStore('auth', {
       return this._completeLogin(data.data)
     },
     _completeLogin(userData) {
+      // Las cachés de datos del service worker NO son por usuario: lo que dejó la
+      // sesión anterior (que pudo caducar sin pasar por logout) no debe servirse a
+      // quien entra ahora cuando falle la red.
+      purgeLocalData()
       this.user = userData
       this.checked = true
       setLocale(this.user?.locale)
@@ -58,6 +87,10 @@ export const useAuthStore = defineStore('auth', {
       return this.user
     },
     async logout() {
+      // Este dispositivo deja de recibir los avisos push del usuario que se va (la
+      // suscripción del navegador se conserva; se da de baja la fila del servidor,
+      // con la sesión todavía viva). Best-effort.
+      await dropPushSubscription()
       try {
         // Sin red, el POST falla: da igual — la limpieza local de abajo es lo que
         // cierra la sesión a efectos de UI (sin el catch, el error se propagaba y
@@ -67,18 +100,7 @@ export const useAuthStore = defineStore('auth', {
         /* best-effort: la cookie caduca sola en el servidor */
       } finally {
         this.user = null
-        // PWA: al cerrar sesión se borran las cachés de datos del service
-        // worker (API/adjuntos) para no dejar datos sensibles en el dispositivo.
-        clearDataCaches()
-        // Preferencias por-formulario con datos potencialmente personales (término
-        // de búsqueda persistido): no deben heredarse entre usuarios del mismo
-        // navegador. Las de columnas/tema (km.cols.*, km.theme…) son inocuas y se
-        // conservan a propósito.
-        try {
-          for (const k of Object.keys(localStorage)) {
-            if (k.startsWith('km.view.') || k.startsWith('km.filter.')) localStorage.removeItem(k)
-          }
-        } catch { /* almacenamiento no disponible */ }
+        purgeLocalData()
       }
     },
     async fetchMe() {
@@ -95,8 +117,10 @@ export const useAuthStore = defineStore('auth', {
       }
       return this.user
     },
+    // Sesión caducada o revocada (401 global): mismo borrado local que el logout.
     clear() {
       this.user = null
+      purgeLocalData()
     },
   },
 })

@@ -45,7 +45,9 @@ if (Request::method() === 'POST') {
 
     // Validación: el endpoint debe ser una URL https del push service; las claves,
     // base64url del tamaño correcto (punto P-256 de 65 B y secreto de 16 B).
-    if (!preg_match('#^https://[^\s]+$#', $endpoint) || strlen($endpoint) > 2000) {
+    // El servidor hará peticiones a esta URL: solo hosts públicos por https/443
+    // (ni IP literales ni nombres internos); ver WebPush::endpointAllowed.
+    if (!WebPush::endpointAllowed($endpoint)) {
         ErrorResponse::send('VALIDATION_ERROR', 'endpoint no válido');
     }
     try {
@@ -60,6 +62,15 @@ if (Request::method() === 'POST') {
     }
 
     $hash = hash('sha256', $endpoint);
+    // Tope de dispositivos por usuario: cada fila es una petición saliente más en
+    // cada aviso. Re-suscribir un endpoint ya registrado no cuenta.
+    $known = DB::run('SELECT 1 FROM push_subscriptions WHERE endpoint_hash = ?', [$hash])->fetch();
+    if (!$known) {
+        $count = (int) DB::run('SELECT COUNT(*) AS c FROM push_subscriptions WHERE user_id = ?', [$user['id']])->fetch()['c'];
+        if ($count >= 20) {
+            ErrorResponse::send('VALIDATION_ERROR', 'Has alcanzado el máximo de dispositivos suscritos (20). Quita alguno para añadir otro.');
+        }
+    }
     // Upsert por endpoint: si el navegador re-suscribe (claves rotadas) se refresca la
     // fila; si el endpoint estaba en otro usuario (sesión distinta en el mismo
     // navegador), pasa al usuario actual — el dispositivo solo puede avisar a quien

@@ -245,6 +245,23 @@ class ShareLink {
             && RowScope::matches(self::teamRule($link), $payload);
     }
 
+    /**
+     * Datos de un envío tal como salen por un enlace PÚBLICO: sin los metadatos de
+     * Kobo (`_*`). La vista pública no los pinta, pero el JSON sí los llevaba:
+     * `_submitted_by` (usuario de Kobo del encuestador), `_validation_status`
+     * (quién validó), `_notes`, `_tags` y `_attachments` (con las URL de descarga
+     * de Kobo aunque el enlace no exponga adjuntos). Mapa y adjuntos se derivan
+     * del payload ANTES de llamar aquí.
+     */
+    public static function publicData(array $payload): array {
+        foreach (array_keys($payload) as $k) {
+            if (str_starts_with((string) $k, '_')) {
+                unset($payload[$k]);
+            }
+        }
+        return $payload;
+    }
+
     /** ¿El enlace está protegido con contraseña? */
     public static function hasPassword(array $link): bool {
         return ($link['password_hash'] ?? null) !== null && $link['password_hash'] !== '';

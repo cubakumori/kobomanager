@@ -5,6 +5,10 @@ on:
     branches: [ main ]
   pull_request:
 
+# El flujo solo lee el repo: el GITHUB_TOKEN va con el mínimo permiso.
+permissions:
+  contents: read
+
 # Sin Docker: el job de PHP usa MariaDB instalada en el runner por ankane/setup-mariadb
 # (binarios apt, no contenedores), coherente con el stack de desarrollo (MariaDB).
 

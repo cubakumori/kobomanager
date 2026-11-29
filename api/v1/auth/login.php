@@ -26,7 +26,23 @@ if (RateLimit::tooMany($ip, 5, 60)) {
 
 $in = Request::required(['email', 'password']);
 
-$acctKey = substr(hash('sha256', mb_strtolower($in['email'], 'UTF-8')), 0, 40);
+// La clave de la cuenta es la del email TAL COMO LO COMPARA LA BD: `users.email` es
+// utf8mb4_unicode_ci (sin distinguir mayúsculas NI acentos), así que `ádmin@…`
+// encuentra la fila de `admin@…`. Con un simple minúsculas cada variante acentuada
+// abría un cubo nuevo contra la misma cuenta. WEIGHT_STRING da la clave de
+// ordenación de esa colación: iguales para la BD ⇒ misma clave, exista o no el email.
+$emailNorm = mb_substr(rtrim($in['email']), 0, 255, 'UTF-8');
+try {
+    $weight = DB::run(
+        'SELECT HEX(WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci)) AS w',
+        [$emailNorm]
+    )->fetch()['w'] ?? null;
+} catch (Throwable $e) {
+    $weight = null;
+}
+$acctKey = substr(hash('sha256', is_string($weight) && $weight !== ''
+    ? $weight
+    : mb_strtolower($emailNorm, 'UTF-8')), 0, 40);
 if (RateLimit::tooManyBucket($acctKey, 'login_acct', 20, 900)) {
     ErrorResponse::send('AUTH_RATE_LIMITED');
 }

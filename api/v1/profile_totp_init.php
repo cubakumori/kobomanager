@@ -6,6 +6,11 @@
  * guarda CIFRADO (TokenVault) con la activación pendiente (totp_enabled_at NULL)
  * y devuelve el secreto en base32 + el URI otpauth:// para el QR. No toca un 2FA
  * ya ACTIVO: para regenerarlo hay que desactivarlo antes (con código).
+ *
+ * Body: { password }  — la contraseña ACTUAL. Sin ella, quien tuviera una sesión
+ * ajena abierta (equipo desatendido, cookie robada) podría enrolar SU autenticador
+ * y dejar fuera al titular; igual que el cambio de contraseña, exige probar que
+ * quien lo pide conoce la credencial.
  */
 
 $user = Auth::require();
@@ -14,7 +19,11 @@ if (Request::method() !== 'POST') {
     ErrorResponse::send('VALIDATION_ERROR', 'Método no permitido', 405);
 }
 
-$row = DB::run('SELECT totp_enabled_at FROM users WHERE id = ?', [$user['id']])->fetch();
+$row = DB::run('SELECT totp_enabled_at, password_hash FROM users WHERE id = ?', [$user['id']])->fetch();
+$password = (string) (Request::json()['password'] ?? '');
+if ($password === '' || !password_verify($password, (string) $row['password_hash'])) {
+    ErrorResponse::send('PASSWORD_INCORRECT');
+}
 if ($row['totp_enabled_at'] !== null) {
     ErrorResponse::send('VALIDATION_ERROR', 'El 2FA ya está activo; desactívalo antes de re-enrolar');
 }
